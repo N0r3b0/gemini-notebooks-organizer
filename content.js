@@ -107,7 +107,6 @@ setInterval(() => {
     if (mainGridObserver) mainGridObserver.disconnect();
 
     mainGridObserver = new MutationObserver(() => {
-      // Jeśli menu kontekstowe jest aktywne, nie dotykaj kafelków, aby nie zamknąć menu
       const activeMenu = document.querySelector('[role="menu"], [role="listbox"], .mat-mdc-menu-panel');
       if (activeMenu && activeMenu.clientHeight > 0) return;
 
@@ -118,7 +117,7 @@ setInterval(() => {
     mainGridObserver.observe(mainGrid, { childList: true });
   }
 
-  // Renderowanie struktury rozszerzenia (zawsze widoczne!)
+  // Renderowanie struktury rozszerzenia
   let root = document.getElementById('gemini-folders-root');
   if (!root) {
     root = document.createElement('div');
@@ -144,7 +143,6 @@ setInterval(() => {
     syncFolderContainers(root, mainGrid);
   }
 
-  // Wywołanie segregacji kafelków (o ile menu nie jest otwarte)
   const activeMenu = document.querySelector('[role="menu"], [role="listbox"], .mat-mdc-menu-panel');
   if (!activeMenu || activeMenu.clientHeight === 0) {
     trackAndShuffleCards(mainGrid, root);
@@ -179,7 +177,11 @@ function syncFolderContainers(root, mainGrid) {
           <div class="folder-title-side">
             <button class="gemini-btn-collapse" data-folder="${folderName}">${isCollapsed ? '▶' : '▼'}</button>
             <span class="folder-icon">📁</span>
-            <span>${folderName}</span>
+            <span class="folder-text-name">${folderName}</span>
+            <div class="folder-move-arrows">
+              <button class="gemini-btn-move" data-dir="up" data-folder="${folderName}">▲</button>
+              <button class="gemini-btn-move" data-dir="down" data-folder="${folderName}">▼</button>
+            </div>
           </div>
           <div class="folder-actions-side">
             <select class="gemini-dropdown-select" data-folder="${folderName}">
@@ -194,6 +196,7 @@ function syncFolderContainers(root, mainGrid) {
         <div class="gemini-folder-grid ${isCollapsed ? 'collapsed' : ''}"></div>
       `;
 
+      // Obsługa przycisku zwijania
       folderWrapper.querySelector('.gemini-btn-collapse').addEventListener('click', (e) => {
         const fName = e.target.getAttribute('data-folder');
         collapsedFolders[fName] = !collapsedFolders[fName];
@@ -204,6 +207,35 @@ function syncFolderContainers(root, mainGrid) {
         if (grid) grid.classList.toggle('collapsed', collapsedFolders[fName]);
       });
 
+      // Obsługa strzałek przemieszczania (NOWOŚĆ)
+      folderWrapper.querySelectorAll('.gemini-btn-move').forEach(btn => {
+        btn.addEventListener('click', (e) => {
+          const dir = e.target.getAttribute('data-dir');
+          const fName = e.target.getAttribute('data-folder');
+          const keys = Object.keys(folders);
+          const index = keys.indexOf(fName);
+
+          if (dir === 'up' && index > 0) {
+            [keys[index], keys[index - 1]] = [keys[index - 1], keys[index]];
+          } else if (dir === 'down' && index < keys.length - 1) {
+            [keys[index], keys[index + 1]] = [keys[index + 1], keys[index]];
+          } else {
+            return; // Nic nie rób, jeśli to krawędzie listy
+          }
+
+          // Przebudowanie obiektu zgodnie z nową kolejnością kluczy
+          const newFolders = {};
+          keys.forEach(k => { newFolders[k] = folders[k]; });
+          folders = newFolders;
+          saveFolders();
+          
+          // Bezpieczna zmiana pozycji w DOM bez przeładowania kafelków
+          syncFolderContainers(root, mainGrid);
+          trackAndShuffleCards(mainGrid, root);
+        });
+      });
+
+      // Obsługa usuwania folderu
       folderWrapper.querySelector('.gemini-btn-danger').addEventListener('click', () => {
         if (confirm(currentLang.confirmRemove.replace('{name}', folderName))) {
           delete folders[folderName];
@@ -236,9 +268,10 @@ function syncFolderContainers(root, mainGrid) {
           trackAndShuffleCards(mainGrid, root);
         }
       });
-
-      container.appendChild(folderWrapper);
     }
+
+    // KLUCZOWY KROK: Wymuszenie prawidłowej kolejności elementów w DOM na bazie posortowanych kluczy
+    container.appendChild(folderWrapper);
   });
 }
 
