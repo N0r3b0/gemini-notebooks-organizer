@@ -2,7 +2,7 @@ let folders = {};
 let collapsedFolders = {};
 let mainGridObserver = null;
 
-// Słownik wielojęzyczności (i18n)
+// Słownik wielojęzyczności (i18n) z funkcją importu/eksportu
 const i18n = {
   pl: {
     header: "Notatniki",
@@ -13,7 +13,13 @@ const i18n = {
     removeNotebook: "-- Odłącz notatnik --",
     removeFolder: "Usuń folder",
     confirmRemove: "Czy chcesz usunąć folder \"{name}\"?",
-    newNotebookBtn: "nowy notatnik"
+    newNotebookBtn: "nowy notatnik",
+    exportBtn: "📤 Eksportuj układ",
+    importBtn: "📥 Importuj układ",
+    exportAlert: "Twój kod układu został skopiowany do schowka!",
+    importPrompt: "Wklej kod układu skopiowany z drugiej maszyny:",
+    importSuccess: "Układ folderów został pomyślnie zaimportowany!",
+    importError: "Nieprawidłowy kod układu!"
   },
   en: {
     header: "Notebooks",
@@ -24,7 +30,13 @@ const i18n = {
     removeNotebook: "-- Remove notebook --",
     removeFolder: "Delete folder",
     confirmRemove: "Do you want to delete folder \"{name}\"?",
-    newNotebookBtn: "new notebook"
+    newNotebookBtn: "new notebook",
+    exportBtn: "📤 Export layout",
+    importBtn: "📥 Import layout",
+    exportAlert: "Your layout code has been copied to the clipboard!",
+    importPrompt: "Paste the layout code copied from the other machine:",
+    importSuccess: "Folder layout imported successfully!",
+    importError: "Invalid layout code!"
   }
 };
 
@@ -61,7 +73,6 @@ setInterval(() => {
     return;
   }
 
-  // Automatyczne wykrywanie języka interfejsu Gemini
   const pageText = document.body.innerText || "";
   if (pageText.includes("Notebooks") && !pageText.includes("Notatniki")) {
     currentLang = i18n.en;
@@ -69,7 +80,6 @@ setInterval(() => {
     currentLang = i18n.pl;
   }
 
-  // Identyfikacja oryginalnej siatki z kafelkami Google
   let mainGrid = document.querySelector('[data-gemini-main-grid="true"]');
   
   if (!mainGrid) {
@@ -101,7 +111,6 @@ setInterval(() => {
 
   if (!mainGrid) return;
 
-  // Rejestracja obserwatora zmian w siatce
   if (!mainGrid.hasAttribute('data-observed')) {
     mainGrid.setAttribute('data-observed', 'true');
     if (mainGridObserver) mainGridObserver.disconnect();
@@ -117,7 +126,6 @@ setInterval(() => {
     mainGridObserver.observe(mainGrid, { childList: true });
   }
 
-  // Renderowanie struktury rozszerzenia
   let root = document.getElementById('gemini-folders-root');
   if (!root) {
     root = document.createElement('div');
@@ -125,18 +133,63 @@ setInterval(() => {
     mainGrid.parentNode.insertBefore(root, mainGrid);
     
     root.innerHTML = `
-      <div class="folders-action-bar">
+      <div class="folders-action-bar" style="display: flex; gap: 12px; align-items: center;">
         <button class="gemini-btn-primary" id="addFolderBtn">${currentLang.newFolder}</button>
+        <button class="gemini-btn-secondary" id="exportLayoutBtn">${currentLang.exportBtn}</button>
+        <button class="gemini-btn-secondary" id="importLayoutBtn">${currentLang.importBtn}</button>
       </div>
       <div id="foldersListContainer"></div>
     `;
 
+    // Akcja: Dodaj nowy folder
     root.querySelector('#addFolderBtn').addEventListener('click', () => {
       const name = prompt(currentLang.promptName);
       if (name && name.trim() && !folders[name.trim()]) {
         folders[name.trim()] = [];
         saveFolders();
         syncFolderContainers(root, mainGrid);
+      }
+    });
+
+    // Akcja: Eksport układu (NOWOŚĆ)
+    root.querySelector('#exportLayoutBtn').addEventListener('click', () => {
+      const exportData = {
+        folders: folders,
+        collapsed: collapsedFolders
+      };
+      const jsonString = JSON.stringify(exportData);
+      // Szybkie kodowanie do Base64, żeby kod ładnie wyglądał jako ciąg znaków
+      const b64String = btoa(unescape(encodeURIComponent(jsonString)));
+      
+      navigator.clipboard.writeText(b64String).then(() => {
+        alert(currentLang.exportAlert);
+      }).catch(() => {
+        // Fallback w razie problemów z uprawnieniami schowka
+        prompt("Copy your layout code:", b64String);
+      });
+    });
+
+    // Akcja: Import układu (NOWOŚĆ)
+    root.querySelector('#importLayoutBtn').addEventListener('click', () => {
+      const input = prompt(currentLang.importPrompt);
+      if (!input || !input.trim()) return;
+
+      try {
+        const decodedJson = decodeURIComponent(escape(atob(input.trim())));
+        const importedData = JSON.parse(decodedJson);
+
+        if (importedData && typeof importedData.folders === 'object') {
+          folders = importedData.folders;
+          collapsedFolders = importedData.collapsed || {};
+          saveFolders();
+          saveCollapsed();
+          alert(currentLang.importSuccess);
+          window.location.reload(); // Pełne przeładowanie w celu odtworzenia czystego DOM
+        } else {
+          alert(currentLang.importError);
+        }
+      } catch (e) {
+        alert(currentLang.importError);
       }
     });
 
@@ -196,7 +249,6 @@ function syncFolderContainers(root, mainGrid) {
         <div class="gemini-folder-grid ${isCollapsed ? 'collapsed' : ''}"></div>
       `;
 
-      // Obsługa przycisku zwijania
       folderWrapper.querySelector('.gemini-btn-collapse').addEventListener('click', (e) => {
         const fName = e.target.getAttribute('data-folder');
         collapsedFolders[fName] = !collapsedFolders[fName];
@@ -207,7 +259,6 @@ function syncFolderContainers(root, mainGrid) {
         if (grid) grid.classList.toggle('collapsed', collapsedFolders[fName]);
       });
 
-      // Obsługa strzałek przemieszczania (NOWOŚĆ)
       folderWrapper.querySelectorAll('.gemini-btn-move').forEach(btn => {
         btn.addEventListener('click', (e) => {
           const dir = e.target.getAttribute('data-dir');
@@ -220,22 +271,19 @@ function syncFolderContainers(root, mainGrid) {
           } else if (dir === 'down' && index < keys.length - 1) {
             [keys[index], keys[index + 1]] = [keys[index + 1], keys[index]];
           } else {
-            return; // Nic nie rób, jeśli to krawędzie listy
+            return;
           }
 
-          // Przebudowanie obiektu zgodnie z nową kolejnością kluczy
           const newFolders = {};
           keys.forEach(k => { newFolders[k] = folders[k]; });
           folders = newFolders;
           saveFolders();
           
-          // Bezpieczna zmiana pozycji w DOM bez przeładowania kafelków
           syncFolderContainers(root, mainGrid);
           trackAndShuffleCards(mainGrid, root);
         });
       });
 
-      // Obsługa usuwania folderu
       folderWrapper.querySelector('.gemini-btn-danger').addEventListener('click', () => {
         if (confirm(currentLang.confirmRemove.replace('{name}', folderName))) {
           delete folders[folderName];
@@ -270,7 +318,6 @@ function syncFolderContainers(root, mainGrid) {
       });
     }
 
-    // KLUCZOWY KROK: Wymuszenie prawidłowej kolejności elementów w DOM na bazie posortowanych kluczy
     container.appendChild(folderWrapper);
   });
 }
