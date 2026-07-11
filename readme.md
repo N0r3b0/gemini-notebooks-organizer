@@ -16,6 +16,10 @@ A lightweight, no-nonsense browser extension for **Brave** and **Chrome** that a
 
 ---
 
+## View
+<img width="1622" height="604" alt="image" src="https://github.com/user-attachments/assets/9529544d-f8a9-45d5-a15d-ad7f22c955a7" />
+
+
 ## 🛠️ Installation Guide (Manual/Developer Mode)
 
 Since this extension is hosted as an open-source repository, you can install it manually in less than a minute:
